@@ -31,6 +31,7 @@ import (
 
 	securityv1alpha1 "github.com/oumayma-aydi/kubeguard/api/v1alpha1"
 	"github.com/oumayma-aydi/kubeguard/internal/auditor"
+	"github.com/oumayma-aydi/kubeguard/internal/metrics"
 	"github.com/oumayma-aydi/kubeguard/internal/state"
 )
 
@@ -95,6 +96,10 @@ func (r *KubeGuardPolicyReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 	findings := auditor.Audit(&pod, enabled)
 	r.Store.Set(key, findings)
+	metrics.PodsScanned.WithLabelValues(pod.Namespace).Inc()
+	for _, f := range findings {
+		metrics.FindingsTotal.WithLabelValues(f.RuleID, string(f.Severity)).Inc()
+	}
 
 	if auditor.IsCompliant(findings) {
 		log.Info("pod COMPLIANT", "pod", key)

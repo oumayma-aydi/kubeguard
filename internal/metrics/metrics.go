@@ -111,5 +111,5 @@ func namespaceOf(key string) string {
 // Register enregistre le collecteur dans le registre de controller-runtime,
 // celui exposé par l'endpoint /metrics du manager.
 func Register(s *state.Store) {
-	metrics.Registry.MustRegister(NewCollector(s))
+	metrics.Registry.MustRegister(NewCollector(s), PodsScanned, FindingsTotal)
 }
