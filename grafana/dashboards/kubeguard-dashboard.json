@@ -612,7 +612,8 @@
         "defaults": {
           "decimals": 0,
           "custom": {
-            "align": "center"
+            "align": "center",
+            "minWidth": 60
           }
         },
         "overrides": [
