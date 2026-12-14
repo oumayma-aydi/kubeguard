@@ -1,135 +1,141 @@
-# kubeguard
-// TODO(user): Add simple overview of use/purpose
+# KubeGuard
 
-## Description
-// TODO(user): An in-depth paragraph about your project and overview of use
+**Kubernetes Workload Security & Compliance Operator**
 
-## Getting Started
+KubeGuard est un opérateur Kubernetes écrit en Go (Kubebuilder / controller-runtime)
+qui audite automatiquement la configuration de sécurité des Pods à partir de
+politiques déclaratives (`KubeGuardPolicy`) et expose les résultats sous forme de
+métriques Prometheus.
 
-### Prerequisites
-- go version v1.24.6+
-- docker version 17.03+.
-- kubectl version v1.11.3+.
-- Access to a Kubernetes v1.11.3+ cluster.
+> **Statut : MVP en développement.** Voir [État d'avancement](#état-davancement).
 
-### To Deploy on the cluster
-**Build and push your image to the location specified by `IMG`:**
+## Problématique
 
-```sh
-make docker-build docker-push IMG=<some-registry>/kubeguard:tag
+Une mauvaise configuration des workloads (conteneur privilégié, exécution en root,
+image non versionnée, absence de limites de ressources) crée des risques de sécurité.
+Ces réglages sont dispersés dans de nombreux manifests YAML, ce qui rend leur
+vérification manuelle répétitive et peu fiable. KubeGuard automatise cette
+vérification selon une approche **Policy-as-Code**.
+
+## Fonctionnalités
+
+- Surveillance des Pods par un controller (création, modification, suppression).
+- Règles de sécurité activables par une CRD, sans recompilation.
+- Findings structurés (règle, sévérité, namespace, Pod, conteneur, recommandation).
+- Métriques Prometheus agrégées par namespace, règle et sévérité.
+- Fonctionnement **read-only** : KubeGuard observe et rapporte, il ne modifie aucun workload.
+
+## Règles de sécurité
+
+| ID | Règle | Sévérité | Détection |
+|----|-------|----------|-----------|
+| KG-001 | Privileged Container | CRITICAL | `securityContext.privileged: true` |
+| KG-002 | Root Execution | HIGH | `runAsNonRoot` non imposé (valeur du conteneur, sinon héritée du Pod) |
+| KG-003 | Unpinned Image | MEDIUM | tag `latest` ou absence de tag (un digest est accepté) |
+| KG-004 | Missing Resource Limits | MEDIUM | `limits.cpu` et/ou `limits.memory` absents |
+
+Les conteneurs d'init et éphémères sont audités comme les conteneurs principaux.
+
+## Architecture
+
+```
+Pods ──► Controller ──► Auditor (règles) ──► Store (état) ──► Collector ──► /metrics
+              ▲                                                               │
+      KubeGuardPolicy (CRD)                                      Prometheus ──► Grafana
 ```
 
-**NOTE:** This image ought to be published in the personal registry you specified.
-And it is required to have access to pull the image from the working environment.
-Make sure you have the proper permission to the registry if the above commands don’t work.
+| Composant | Rôle | Emplacement |
+|-----------|------|-------------|
+| CRD `KubeGuardPolicy` | Déclare les règles activées | `api/v1alpha1/` |
+| Controller | Réconcilie chaque Pod et déclenche l'audit | `internal/controller/` |
+| Auditor | Moteur d'audit pur (sans accès cluster), testable | `internal/auditor/` |
+| Store | État mémoire Pod → findings (protégé par mutex) | `internal/state/` |
+| Collector | Calcule les métriques Prometheus depuis le Store | `internal/metrics/` |
 
-**Install the CRDs into the cluster:**
+## Stack technique
 
-```sh
-make install
+Go, Kubebuilder, controller-runtime, Kubernetes (CRD), Prometheus, Grafana, Docker, Minikube.
+
+## Configuration d'une policy
+
+```yaml
+apiVersion: security.kubeguard.io/v1alpha1
+kind: KubeGuardPolicy
+metadata:
+  name: baseline-security
+spec:
+  enabledRules:
+    - privileged
+    - runAsNonRoot
+    - latestImage
+    - resourceLimits
 ```
 
-**Deploy the Manager to the cluster with the image specified by `IMG`:**
+Une règle absente de `enabledRules` n'est pas exécutée. Une valeur inconnue est
+refusée par l'API Kubernetes grâce à la validation OpenAPI de la CRD.
 
-```sh
-make deploy IMG=<some-registry>/kubeguard:tag
+## Installation (développement local)
+
+Prérequis : Go, Docker, kubectl, Minikube, Kubebuilder.
+
+```bash
+minikube start --driver=docker
+make install                                              # installe la CRD
+kubectl create namespace kubeguard-demo
+kubectl apply -f config/samples/security_v1alpha1_kubeguardpolicy.yaml
+go run ./cmd/main.go --metrics-bind-address=:8080 --metrics-secure=false
 ```
 
-> **NOTE**: If you encounter RBAC errors, you may need to grant yourself cluster-admin
-privileges or be logged in as admin.
+## Démonstration
 
-**Create instances of your solution**
-You can apply the samples (examples) from the config/sample:
+```bash
+kubectl apply -f examples/insecure-pod.yaml    # 4 findings (KG-001 à KG-004)
+kubectl apply -f examples/secure-pod.yaml      # conforme
+curl -s localhost:8080/metrics | grep kubeguard_
 
-```sh
-kubectl apply -k config/samples/
+kubectl delete -f examples/insecure-pod.yaml   # les gauges retombent à 0
 ```
 
->**NOTE**: Ensure that the samples has default values to test it out.
+## Tests
 
-### To Uninstall
-**Delete the instances (CRs) from the cluster:**
-
-```sh
-kubectl delete -k config/samples/
+```bash
+go test ./internal/auditor/ -v -cover
 ```
 
-**Delete the APIs(CRDs) from the cluster:**
+Le moteur d'audit est couvert à environ 98 % (tests table-driven : héritage
+Pod/conteneur, parsing d'images avec port de registry, limites partielles, etc.).
 
-```sh
-make uninstall
-```
+## Sécurité de l'opérateur
 
-**UnDeploy the controller from the cluster:**
+- RBAC minimal : `get`, `list`, `watch` sur `pods` et `kubeguardpolicies` uniquement.
+- Aucun secret codé en dur, aucune écriture sur les workloads audités.
 
-```sh
-make undeploy
-```
+## État d'avancement
 
-## Project Distribution
+- [x] CRD `KubeGuardPolicy` avec validation
+- [x] Moteur d'audit : 4 règles + tests unitaires
+- [x] Controller : audit sur création, modification et suppression des Pods
+- [x] Métriques Prometheus (gauges)
+- [ ] Counters (`pods_scanned_total`, `findings_total`)
+- [ ] Prometheus + Grafana (dashboard)
+- [ ] Déploiement de l'opérateur dans le cluster (image Docker)
+- [ ] Tests d'intégration
 
-Following the options to release and provide this solution to the users.
+## Limitations connues
 
-### By providing a bundle with all YAML files
+- Si plusieurs `KubeGuardPolicy` existent, la première trouvée est utilisée.
+- `namespaceSelector` n'est pas encore implémenté.
+- Les namespaces système (`kube-system`, etc.) sont ignorés.
+- Le contrôle porte sur la configuration *explicite* : un conteneur avec `runAsUser`
+  non nul mais sans `runAsNonRoot` est signalé par KG-002.
+- Un même Pod peut être réaudité plusieurs fois (chaque changement de status déclenche
+  une réconciliation) ; cela n'affecte pas les gauges.
 
-1. Build the installer for the image built and published in the registry:
+## Perspectives
 
-```sh
-make build-installer IMG=<some-registry>/kubeguard:tag
-```
+Capabilities, seccomp, read-only filesystem, admission webhook (mode warn/enforce),
+historique des findings, alerting.
 
-**NOTE:** The makefile target mentioned above generates an 'install.yaml'
-file in the dist directory. This file contains all the resources built
-with Kustomize, which are necessary to install this project without its
-dependencies.
+## Licence
 
-2. Using the installer
-
-Users can just run 'kubectl apply -f <URL for YAML BUNDLE>' to install
-the project, i.e.:
-
-```sh
-kubectl apply -f https://raw.githubusercontent.com/<org>/kubeguard/<tag or branch>/dist/install.yaml
-```
-
-### By providing a Helm Chart
-
-1. Build the chart using the optional helm plugin
-
-```sh
-kubebuilder edit --plugins=helm/v2-alpha
-```
-
-2. See that a chart was generated under 'dist/chart', and users
-can obtain this solution from there.
-
-**NOTE:** If you change the project, you need to update the Helm Chart
-using the same command above to sync the latest changes. Furthermore,
-if you create webhooks, you need to use the above command with
-the '--force' flag and manually ensure that any custom configuration
-previously added to 'dist/chart/values.yaml' or 'dist/chart/manager/manager.yaml'
-is manually re-applied afterwards.
-
-## Contributing
-// TODO(user): Add detailed information on how you would like others to contribute to this project
-
-**NOTE:** Run `make help` for more information on all potential `make` targets
-
-More information can be found via the [Kubebuilder Documentation](https://book.kubebuilder.io/introduction.html)
-
-## License
-
-Copyright 2026.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-
+Apache 2.0. Voir le fichier `LICENSE`.
