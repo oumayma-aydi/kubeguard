@@ -37,8 +37,8 @@ import (
 
 	securityv1alpha1 "github.com/oumayma-aydi/kubeguard/api/v1alpha1"
 	"github.com/oumayma-aydi/kubeguard/internal/controller"
-	"github.com/oumayma-aydi/kubeguard/internal/state"
 	"github.com/oumayma-aydi/kubeguard/internal/metrics"
+	"github.com/oumayma-aydi/kubeguard/internal/state"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -184,11 +184,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	store := state.NewStore()
+	metrics.Register(store)
+
 	if err := (&controller.KubeGuardPolicyReconciler{
-		store := state.NewStore()
-	    metrics.Register(store)
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		Store:  store,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "kubeguardpolicy")
 		os.Exit(1)
