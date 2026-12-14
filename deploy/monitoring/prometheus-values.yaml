@@ -1,0 +1,19 @@
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+prometheus-node-exporter:
+  enabled: false
+kube-state-metrics:
+  enabled: false
+
+server:
+  global:
+    scrape_interval: 30s
+  retention: 7d
+
+extraScrapeConfigs: |
+  - job_name: kubeguard
+    static_configs:
+      - targets:
+          - kubeguard-controller-manager-metrics-service.kubeguard-system.svc.cluster.local:8080
