@@ -107,19 +107,39 @@ Pod/conteneur, parsing d'images avec port de registry, limites partielles, etc.)
 
 ## Sécurité de l'opérateur
 
-- RBAC minimal : `get`, `list`, `watch` sur `pods` et `kubeguardpolicies` uniquement.
-- Aucun secret codé en dur, aucune écriture sur les workloads audités.
+KubeGuard étant un outil de sécurité, il applique à lui-même les règles qu'il audite (section 11 du cahier des charges). Vérifié sur le déploiement réel dans Minikube :
 
-## État d'avancement
+| Exigence | Valeur déployée | Statut |
+|---|---|---|
+| Exécution non-root | `runAsNonRoot: true` (Pod) | ✅ |
+| Pas de mode privileged | `privileged` non défini (false) | ✅ |
+| Pas d'escalade de privilèges | `allowPrivilegeEscalation: false` | ✅ |
+| Capabilities Linux | `drop: [ALL]` | ✅ |
+| Système de fichiers | `readOnlyRootFilesystem: true` | ✅ |
+| Profil seccomp | `RuntimeDefault` | ✅ |
+| Limites de ressources | CPU 500m / mémoire 128Mi (requests 10m / 64Mi) | ✅ |
+| Image versionnée | `kubeguard:dev` (tag fixe, pas `latest`) | ⚠️ tag de développement |
+| ServiceAccount dédié | `kubeguard-controller-manager` | ✅ |
 
-- [x] CRD `KubeGuardPolicy` avec validation
-- [x] Moteur d'audit : 4 règles + tests unitaires
-- [x] Controller : audit sur création, modification et suppression des Pods
-- [x] Métriques Prometheus (gauges)
-- [ ] Counters (`pods_scanned_total`, `findings_total`)
-- [ ] Prometheus + Grafana (dashboard)
-- [ ] Déploiement de l'opérateur dans le cluster (image Docker)
-- [ ] Tests d'intégration
+### RBAC minimal (read-only)
+
+L'opérateur n'a que les verbes `get`, `list` et `watch` sur `pods` et `kubeguardpolicies`. Il ne modifie ni ne supprime aucun workload :
+
+```bash
+SA=system:serviceaccount:kubeguard-system:kubeguard-controller-manager
+kubectl auth can-i list pods        --as=$SA -A   # yes
+kubectl auth can-i delete pods      --as=$SA -A   # no
+kubectl auth can-i update pods      --as=$SA -A   # no
+kubectl auth can-i create deployments --as=$SA -A # no
+kubectl auth can-i get secrets      --as=$SA -A   # no
+```
+
+Le scaffold Kubebuilder ajoute aussi des droits limités au namespace `kubeguard-system`, comme les `leases` pour l'élection de leader.
+
+### Limites de sécurité connues
+- Les métriques sont servies en **HTTP sans authentification** sur `:8080` (`--metrics-secure=false`) pour simplifier le MVP local. En production, il faudrait revenir au défaut Kubebuilder : HTTPS `:8443` avec authentification et autorisation.
+- L'image utilise un tag de développement (`kubeguard:dev`). En production, il faudrait une version sémantique (`v0.1.0`) ou un digest `@sha256`.
+- Le namespace `kubeguard-system` est exclu de l'audit. La conformité de l'opérateur est vérifiée manuellement ci-dessus.
 
 ## Limitations connues
 
@@ -135,7 +155,3 @@ Pod/conteneur, parsing d'images avec port de registry, limites partielles, etc.)
 
 Capabilities, seccomp, read-only filesystem, admission webhook (mode warn/enforce),
 historique des findings, alerting.
-
-## Licence
-
-Apache 2.0. Voir le fichier `LICENSE`.
