@@ -371,7 +371,7 @@
       },
       "gridPos": {
         "h": 9,
-        "w": 8,
+        "w": 6,
         "x": 0,
         "y": 7
       },
@@ -495,8 +495,8 @@
       },
       "gridPos": {
         "h": 9,
-        "w": 8,
-        "x": 8,
+        "w": 9,
+        "x": 6,
         "y": 7
       },
       "targets": [
@@ -506,7 +506,7 @@
             "type": "prometheus",
             "uid": "${ds}"
           },
-          "expr": "sort_desc(sum by (rule_id, rule_name) (kubeguard_rule_violations))",
+          "expr": "sort_desc(sum by (rule_id, rule_name) (kubeguard_rule_violations) or label_replace(label_replace(vector(0), \"rule_id\", \"KG-001\", \"\", \"\"), \"rule_name\", \"Privileged Container\", \"\", \"\") or label_replace(label_replace(vector(0), \"rule_id\", \"KG-002\", \"\", \"\"), \"rule_name\", \"Root Execution\", \"\", \"\") or label_replace(label_replace(vector(0), \"rule_id\", \"KG-003\", \"\", \"\"), \"rule_name\", \"Unpinned Image\", \"\", \"\") or label_replace(label_replace(vector(0), \"rule_id\", \"KG-004\", \"\", \"\"), \"rule_name\", \"Missing Resource Limits\", \"\", \"\"))",
           "legendFormat": "{{rule_id}} {{rule_name}}",
           "instant": true,
           "range": false
@@ -549,8 +549,8 @@
       },
       "gridPos": {
         "h": 9,
-        "w": 8,
-        "x": 16,
+        "w": 9,
+        "x": 15,
         "y": 7
       },
       "targets": [
@@ -602,8 +602,8 @@
             "renameByName": {
               "namespace": "Namespace",
               "Value #A": "Conformes",
-              "Value #B": "Non conformes",
-              "Value #C": "Findings actifs"
+              "Value #B": "Non conf.",
+              "Value #C": "Findings"
             }
           }
         }
@@ -620,7 +620,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Non conformes"
+              "options": "Non conf."
             },
             "properties": [
               {
@@ -659,7 +659,7 @@
         "showHeader": true,
         "sortBy": [
           {
-            "displayName": "Non conformes",
+            "displayName": "Non conf.",
             "desc": true
           }
         ]
