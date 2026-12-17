@@ -155,3 +155,85 @@ Le scaffold Kubebuilder ajoute aussi des droits limités au namespace `kubeguard
 
 Capabilities, seccomp, read-only filesystem, admission webhook (mode warn/enforce),
 historique des findings, alerting.
+
+## Tests (matrice T01 à T13)
+
+| ID | Scénario | Résultat | Preuve |
+|---|---|---|---|
+| T01 | Pod privileged | KG-001 détectée | `internal/auditor/rules_test.go` |
+| T02 | Pod root autorisé | KG-002 détectée | `rules_test.go` |
+| T03 | Image `nginx:latest` | KG-003 détectée | `rules_test.go` |
+| T04 | Image sans tag | KG-003 détectée | `rules_test.go` |
+| T05 | CPU limits absents | KG-004 détectée | `rules_test.go` |
+| T06 | Memory limits absents | KG-004 détectée | `rules_test.go` |
+| T07 | Pod correctement configuré | Aucun finding | `auditor_test.go` |
+| T08 | Règle désactivée dans la policy | Règle non exécutée | `auditor_test.go` + envtest |
+| T09 | Modification d'un Pod | Nouvel audit | envtest (`kubeguardpolicy_controller_test.go`) |
+| T10 | Suppression d'un Pod | Pod retiré de l'état actif | envtest + dashboard |
+| T11 | Violations multiples | 4 findings | `auditor_test.go` + envtest |
+| T12 | Scraping Prometheus | Target `kubeguard` UP | manuel (`docs/screenshots/`) |
+| T13 | Grafana | Dashboard alimenté et réactif | manuel (`docs/screenshots/`) |
+
+```bash
+make test   # auditor : 98,4 % de couverture, controller (envtest) : 64,3 %
+```
+
+## Dashboard Grafana
+
+![Dashboard KubeGuard](docs/screenshots/dashboard.png)
+
+![Après correction](docs/screenshots/dashboard-after-fix.png)
+
+![Activité d'audit](docs/screenshots/audit-activity.png)
+
+Le dashboard est provisionné automatiquement : un ConfigMap labellisé `grafana_dashboard=1` est chargé par le sidecar Grafana. Voir [docs/demo.md](docs/demo.md) pour la démonstration complète en 8 étapes, et [docs/architecture.md](docs/architecture.md) pour l'architecture.
+
+## Écarts avec le cahier des charges
+
+- Le controller est dans `internal/controller/` (convention Kubebuilder 4) et non dans `controllers/`. Les manifests restent dans `config/` (Kustomize) au lieu de `deploy/operator/`.
+- Le Service de métriques s'appelle `kubeguard-controller-manager-metrics-service` (préfixe Kustomize).
+- `severityOverrides` est présent dans la CRD mais pas encore appliqué. `namespaceSelector` est reporté.
+- Si plusieurs `KubeGuardPolicy` existent, seule la première est utilisée.
+- `kubeguard_pods_scanned_total` compte des audits (un Pod est réaudité à chaque événement), pas des Pods distincts.
+- Un digest `@sha256:` est considéré comme conforme pour KG-003.
+
+## Tests (matrice T01 à T13)
+
+| ID | Scénario | Résultat | Preuve |
+|---|---|---|---|
+| T01 | Pod privileged | KG-001 détectée | `internal/auditor/rules_test.go` |
+| T02 | Pod root autorisé | KG-002 détectée | `rules_test.go` |
+| T03 | Image `nginx:latest` | KG-003 détectée | `rules_test.go` |
+| T04 | Image sans tag | KG-003 détectée | `rules_test.go` |
+| T05 | CPU limits absents | KG-004 détectée | `rules_test.go` |
+| T06 | Memory limits absents | KG-004 détectée | `rules_test.go` |
+| T07 | Pod correctement configuré | Aucun finding | `auditor_test.go` |
+| T08 | Règle désactivée dans la policy | Règle non exécutée | `auditor_test.go` + envtest |
+| T09 | Modification d'un Pod | Nouvel audit | envtest (`kubeguardpolicy_controller_test.go`) |
+| T10 | Suppression d'un Pod | Pod retiré de l'état actif | envtest + dashboard |
+| T11 | Violations multiples | 4 findings | `auditor_test.go` + envtest |
+| T12 | Scraping Prometheus | Target `kubeguard` UP | manuel (`docs/screenshots/`) |
+| T13 | Grafana | Dashboard alimenté et réactif | manuel (`docs/screenshots/`) |
+
+```bash
+make test   # auditor : 98,4 % de couverture, controller (envtest) : 64,3 %
+```
+
+## Dashboard Grafana
+
+![Dashboard KubeGuard](docs/screenshots/dashboard.png)
+
+![Après correction](docs/screenshots/dashboard-after-fix.png)
+
+![Activité d'audit](docs/screenshots/audit-activity.png)
+
+Le dashboard est provisionné automatiquement : un ConfigMap labellisé `grafana_dashboard=1` est chargé par le sidecar Grafana. Voir [docs/demo.md](docs/demo.md) pour la démonstration complète en 8 étapes, et [docs/architecture.md](docs/architecture.md) pour l'architecture.
+
+## Écarts avec le cahier des charges
+
+- Le controller est dans `internal/controller/` (convention Kubebuilder 4) et non dans `controllers/`. Les manifests restent dans `config/` (Kustomize) au lieu de `deploy/operator/`.
+- Le Service de métriques s'appelle `kubeguard-controller-manager-metrics-service` (préfixe Kustomize).
+- `severityOverrides` est présent dans la CRD mais pas encore appliqué. `namespaceSelector` est reporté.
+- Si plusieurs `KubeGuardPolicy` existent, seule la première est utilisée.
+- `kubeguard_pods_scanned_total` compte des audits (un Pod est réaudité à chaque événement), pas des Pods distincts.
+- Un digest `@sha256:` est considéré comme conforme pour KG-003.
